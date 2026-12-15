@@ -11,10 +11,18 @@ tourne pas dans l'image Alpine/musl de Home Assistant.
 ```bash
 echo "BRIDGE_TOKEN=$(openssl rand -hex 32)" > .env
 docker compose build
-# Connexion Proton une seule fois, session conservée dans ./data
-docker compose run --rm protondrive-bridge proton-drive login   # TODO : commande exacte
+mkdir -p data && sudo chown 1000:1000 data   # utilisateur « bridge » du conteneur
+# Connexion Proton une seule fois : la commande affiche un lien à ouvrir dans
+# un navigateur (sur n'importe quel appareil). Session conservée dans ./data.
+docker compose run --rm protondrive-bridge proton-drive auth login
 docker compose up -d
 ```
+
+Dans Home Assistant (réseau hôte), l'URL du service est `http://127.0.0.1:8787`.
+
+La CLI range sa session dans `$XDG_DATA_HOME/proton-drive-cli/auth-session.json`
+et son cache dans `$XDG_CACHE_HOME/proton-drive-cli`, soit `./data/.local/share/…`
+et `./data/.cache/…` ici.
 
 ## API
 
@@ -33,6 +41,4 @@ Stockage distant : `{id}.tar` + `{id}.json` dans `PROTON_DRIVE_DIR`.
 
 ## Reste à faire
 
-- Vérifier la syntaxe des sous-commandes dans `src/cli.rs` (`proton-drive --help`).
-- Emplacement de la session de la CLI dans le conteneur.
 - Cache de la liste (aujourd'hui, un téléchargement par fichier `.json`).

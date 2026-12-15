@@ -9,13 +9,10 @@ services:
       RUST_LOG: info
     volumes:
       - /usr/local/bin/proton-drive:/usr/local/bin/proton-drive:ro
-      # TODO : vérifier où la CLI range sa session (HOME=/data dans le conteneur)
+      # HOME=/data : session dans /data/.local/share/proton-drive-cli
+      # (auth-session.json), cache dans /data/.cache/proton-drive-cli.
       - ./data:/data
-    # Pas de port publié : HA le joint par le réseau Docker partagé.
-    networks:
-      - homeassistant
-
-networks:
-  homeassistant:
-    external: true
-    # TODO : remplacer par le nom réel du réseau de HA sur htpc
+    # HA tourne en network_mode: host sur htpc : il joint le service par
+    # http://127.0.0.1:8787, port publié sur la boucle locale uniquement.
+    ports:
+      - "127.0.0.1:8787:8787"

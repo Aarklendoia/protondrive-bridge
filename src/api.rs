@@ -68,7 +68,9 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 fn check_id(id: &str) -> Result<(), AppError> {
     let ok = !id.is_empty()
         && id.len() <= 64
-        && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
     if ok {
         Ok(())
     } else {
@@ -81,9 +83,10 @@ async fn exists(state: &AppState, name: &str) -> Result<bool, AppError> {
 }
 
 async fn read_meta(state: &AppState, id: &str) -> Result<Value, AppError> {
-    let tmp = tempfile::NamedTempFile::new()?;
-    state.cli.download(&format!("{id}.json"), tmp.path()).await?;
-    let raw = tokio::fs::read(tmp.path()).await?;
+    let name = format!("{id}.json");
+    let dir = tempfile::tempdir()?;
+    state.cli.download(&name, dir.path()).await?;
+    let raw = tokio::fs::read(dir.path().join(&name)).await?;
     Ok(serde_json::from_slice(&raw)?)
 }
 
@@ -117,11 +120,11 @@ async fn download(State(state): St, Path(id): Path<String>) -> Result<Response, 
     if !exists(&state, &name).await? {
         return Err(AppError::NotFound);
     }
-    let tmp = tempfile::NamedTempFile::new()?;
-    state.cli.download(&name, tmp.path()).await?;
-    // Le fichier reste lisible après suppression de son nom (Linux).
-    let file = tokio::fs::File::open(tmp.path()).await?;
-    drop(tmp);
+    let dir = tempfile::tempdir()?;
+    state.cli.download(&name, dir.path()).await?;
+    // Le fichier reste lisible après suppression du dossier (Linux).
+    let file = tokio::fs::File::open(dir.path().join(&name)).await?;
+    drop(dir);
     Ok((
         [(header::CONTENT_TYPE, "application/x-tar")],
         Body::from_stream(ReaderStream::new(file)),
@@ -145,21 +148,26 @@ async fn upload(
         .map_err(|_| AppError::BadRequest("métadonnées : base64 invalide".into()))?;
     let _: Value = serde_json::from_slice(&meta_raw)?;
 
+    // La CLI nomme le fichier distant d'après le fichier local : on écrit
+    // donc `{id}.tar` et `{id}.json` dans un dossier temporaire.
+    let dir = tempfile::tempdir()?;
+
     // Archive : flux → fichier temporaire → CLI
-    let tar = tempfile::NamedTempFile::new()?;
+    let tar = dir.path().join(format!("{id}.tar"));
     {
         let mut reader = StreamReader::new(body.into_data_stream().map_err(std::io::Error::other));
-        let mut file = tokio::fs::File::create(tar.path()).await?;
+        let mut file = tokio::fs::File::create(&tar).await?;
         tokio::io::copy(&mut reader, &mut file).await?;
         file.flush().await?;
     }
-    state.cli.upload(tar.path(), &format!("{id}.tar")).await?;
+    state.cli.upload(&tar).await?;
+    tokio::fs::remove_file(&tar).await?;
 
     // Métadonnées en dernier : une sauvegarde n'apparaît dans la liste
     // qu'une fois l'archive complète envoyée.
-    let json = tempfile::NamedTempFile::new()?;
-    tokio::fs::write(json.path(), &meta_raw).await?;
-    state.cli.upload(json.path(), &format!("{id}.json")).await?;
+    let json = dir.path().join(format!("{id}.json"));
+    tokio::fs::write(&json, &meta_raw).await?;
+    state.cli.upload(&json).await?;
 
     Ok(StatusCode::CREATED)
 }

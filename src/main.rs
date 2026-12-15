@@ -23,7 +23,10 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     let token = std::env::var("BRIDGE_TOKEN").context("BRIDGE_TOKEN manquant")?;
-    anyhow::ensure!(token.len() >= 32, "BRIDGE_TOKEN doit faire au moins 32 caractères");
+    anyhow::ensure!(
+        token.len() >= 32,
+        "BRIDGE_TOKEN doit faire au moins 32 caractères"
+    );
 
     let bin = PathBuf::from(env_or("PROTON_DRIVE_BIN", "/usr/local/bin/proton-drive"));
     let remote_dir = env_or("PROTON_DRIVE_DIR", "/my-files/HomeAssistant");
@@ -35,6 +38,12 @@ async fn main() -> anyhow::Result<()> {
         cli: cli::Cli::new(bin, remote_dir),
         token,
     });
+
+    // Non bloquant : sans session Proton (premier lancement), le service
+    // démarre quand même et /health permet de le constater.
+    if let Err(e) = state.cli.ensure_dir().await {
+        tracing::warn!(error = %e, "dossier distant non vérifié");
+    }
 
     let listener = tokio::net::TcpListener::bind(listen).await?;
     tracing::info!(%listen, "protondrive-bridge démarré");
