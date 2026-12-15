@@ -1,0 +1,21 @@
+services:
+  protondrive-bridge:
+    build: .
+    container_name: protondrive-bridge
+    restart: unless-stopped
+    environment:
+      BRIDGE_TOKEN: ${BRIDGE_TOKEN:?à définir dans .env (openssl rand -hex 32)}
+      PROTON_DRIVE_DIR: /my-files/HomeAssistant
+      RUST_LOG: info
+    volumes:
+      - /usr/local/bin/proton-drive:/usr/local/bin/proton-drive:ro
+      # TODO : vérifier où la CLI range sa session (HOME=/data dans le conteneur)
+      - ./data:/data
+    # Pas de port publié : HA le joint par le réseau Docker partagé.
+    networks:
+      - homeassistant
+
+networks:
+  homeassistant:
+    external: true
+    # TODO : remplacer par le nom réel du réseau de HA sur htpc
