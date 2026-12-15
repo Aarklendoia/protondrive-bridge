@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.1](https://github.com/Aarklendoia/protondrive-bridge/compare/v0.1.0...v0.1.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* store the Proton session in a file, the container has no keyring ([aa98a05](https://github.com/Aarklendoia/protondrive-bridge/commit/aa98a05274157d3f491c4372cb6ad60797d93cb1))
+
 ## [0.1.0](https://github.com/Aarklendoia/protondrive-bridge/compare/v0.1.0...v0.1.0) (2026-12-15)
 
 
