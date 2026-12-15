@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/Aarklendoia/protondrive-bridge/compare/v0.2.0...v0.3.0) (2026-12-15)
+
+
+### Features
+
+* cache the backup metadata ([38a3d82](https://github.com/Aarklendoia/protondrive-bridge/commit/38a3d82e03f33a3a09aef28b869f6e417239a235))
+
 ## [0.2.0](https://github.com/Aarklendoia/protondrive-bridge/compare/v0.1.2...v0.2.0) (2026-12-15)
 
 
