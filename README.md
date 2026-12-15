@@ -11,7 +11,7 @@ so it does not run in Home Assistant's Alpine/musl image.
 
 ```bash
 echo "BRIDGE_TOKEN=$(openssl rand -hex 32)" > .env
-docker compose build
+docker compose pull
 mkdir -p data && chmod 700 data && sudo chown 1000:1000 data   # the container's "bridge" user
 # Sign in to Proton once: the command prints a link to open in a browser
 # (on any device). The session is kept in ./data.
@@ -20,6 +20,16 @@ docker compose up -d
 ```
 
 `compose.yaml` mounts the CLI from the host at `/usr/local/bin/proton-drive`.
+
+The image `ghcr.io/aarklendoia/protondrive-bridge` is published for each
+release (tags `latest`, `X.Y.Z` and `X.Y`, linux/amd64). To update:
+
+```bash
+docker compose pull && docker compose up -d
+```
+
+To build from source instead, replace `image:` with `build: .` in
+`compose.yaml`.
 
 With Home Assistant on the host network, the bridge URL is
 `http://127.0.0.1:8787`.

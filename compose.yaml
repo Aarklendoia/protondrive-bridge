@@ -1,6 +1,8 @@
 services:
   protondrive-bridge:
-    build: .
+    # Published for each release; to build from source instead, replace this
+    # line with `build: .`.
+    image: ghcr.io/aarklendoia/protondrive-bridge:latest
     container_name: protondrive-bridge
     restart: unless-stopped
     environment:
