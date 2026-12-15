@@ -4,15 +4,15 @@ services:
     container_name: protondrive-bridge
     restart: unless-stopped
     environment:
-      BRIDGE_TOKEN: ${BRIDGE_TOKEN:?à définir dans .env (openssl rand -hex 32)}
+      BRIDGE_TOKEN: ${BRIDGE_TOKEN:?set it in .env (openssl rand -hex 32)}
       PROTON_DRIVE_DIR: /my-files/HomeAssistant
       RUST_LOG: info
     volumes:
       - /usr/local/bin/proton-drive:/usr/local/bin/proton-drive:ro
-      # HOME=/data : session dans /data/.local/share/proton-drive-cli
-      # (auth-session.json), cache dans /data/.cache/proton-drive-cli.
+      # HOME=/data: session in /data/.local/share/proton-drive-cli
+      # (auth-session.json), cache in /data/.cache/proton-drive-cli.
       - ./data:/data
-    # HA tourne en network_mode: host sur htpc : il joint le service par
-    # http://127.0.0.1:8787, port publié sur la boucle locale uniquement.
+    # Home Assistant runs with network_mode: host, so it reaches the bridge
+    # at http://127.0.0.1:8787; the port is published on loopback only.
     ports:
       - "127.0.0.1:8787:8787"

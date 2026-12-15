@@ -1,6 +1,6 @@
-//! protondrive-bridge : expose en local quelques routes HTTP au-dessus de la CLI
-//! Proton Drive, pour que l'intégration Home Assistant n'ait pas à embarquer
-//! le binaire (lié à la glibc, incompatible avec l'image Alpine de HA).
+//! protondrive-bridge: a few local HTTP routes on top of the Proton Drive CLI,
+//! so that the Home Assistant integration does not have to ship the binary
+//! (linked to glibc, so it cannot run in Home Assistant's Alpine image).
 
 mod api;
 mod cli;
@@ -22,31 +22,31 @@ async fn main() -> anyhow::Result<()> {
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();
 
-    let token = std::env::var("BRIDGE_TOKEN").context("BRIDGE_TOKEN manquant")?;
+    let token = std::env::var("BRIDGE_TOKEN").context("BRIDGE_TOKEN is not set")?;
     anyhow::ensure!(
         token.len() >= 32,
-        "BRIDGE_TOKEN doit faire au moins 32 caractères"
+        "BRIDGE_TOKEN must be at least 32 characters long"
     );
 
     let bin = PathBuf::from(env_or("PROTON_DRIVE_BIN", "/usr/local/bin/proton-drive"));
     let remote_dir = env_or("PROTON_DRIVE_DIR", "/my-files/HomeAssistant");
     let listen: SocketAddr = env_or("BRIDGE_LISTEN", "0.0.0.0:8787")
         .parse()
-        .context("BRIDGE_LISTEN invalide")?;
+        .context("invalid BRIDGE_LISTEN")?;
 
     let state = Arc::new(AppState {
         cli: cli::Cli::new(bin, remote_dir),
         token,
     });
 
-    // Non bloquant : sans session Proton (premier lancement), le service
-    // démarre quand même et /health permet de le constater.
+    // Not fatal: without a Proton session (first start) the service still
+    // starts, and its routes report the CLI error.
     if let Err(e) = state.cli.ensure_dir().await {
-        tracing::warn!(error = %e, "dossier distant non vérifié");
+        tracing::warn!(error = %e, "could not check the remote folder");
     }
 
     let listener = tokio::net::TcpListener::bind(listen).await?;
-    tracing::info!(%listen, "protondrive-bridge démarré");
+    tracing::info!(%listen, "protondrive-bridge started");
     axum::serve(listener, api::router(state)).await?;
     Ok(())
 }

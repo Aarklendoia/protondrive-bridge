@@ -2,7 +2,7 @@
 name = "protondrive-bridge"
 version = "0.1.0"
 edition = "2021"
-description = "Petite API HTTP locale au-dessus de la CLI Proton Drive (pour ha-protondrive)"
+description = "Small local HTTP API on top of the Proton Drive CLI (for ha-protondrive)"
 license = "MIT"
 
 [dependencies]

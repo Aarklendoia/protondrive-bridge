@@ -1,15 +1,15 @@
-//! Routes HTTP.
+//! HTTP routes.
 //!
-//! Chaque sauvegarde est stockée sur Proton Drive sous deux fichiers :
-//! `{id}.tar` (l'archive HA) et `{id}.json` (métadonnées `AgentBackup` de HA).
+//! Each backup is stored on Proton Drive as two files: `{id}.tar` (the Home
+//! Assistant archive) and `{id}.json` (Home Assistant's `AgentBackup` metadata).
 //!
-//! GET    /health              → 200 si le service répond
-//! GET    /backups             → liste des métadonnées
-//! GET    /backups/{id}/meta   → métadonnées d'une sauvegarde
-//! GET    /backups/{id}        → archive (flux)
-//! PUT    /backups/{id}        → envoi de l'archive (flux) ; métadonnées dans
-//!                               l'en-tête `X-Backup-Metadata` (JSON en base64)
-//! DELETE /backups/{id}        → suppression de l'archive et des métadonnées
+//! GET    /health              → 200 when the service answers
+//! GET    /backups             → list of metadata
+//! GET    /backups/{id}/meta   → metadata of one backup
+//! GET    /backups/{id}        → archive (stream)
+//! PUT    /backups/{id}        → archive upload (stream); metadata in the
+//!                               `X-Backup-Metadata` header (base64 JSON)
+//! DELETE /backups/{id}        → deletes the archive and its metadata
 
 use std::sync::Arc;
 
@@ -63,8 +63,8 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
-/// Les identifiants HA sont courts et hexadécimaux ; on refuse tout le reste
-/// pour ne jamais construire un chemin distant arbitraire.
+/// Home Assistant backup ids are short and hexadecimal; anything else is
+/// refused, so that no arbitrary remote path is ever built.
 fn check_id(id: &str) -> Result<(), AppError> {
     let ok = !id.is_empty()
         && id.len() <= 64
@@ -74,7 +74,7 @@ fn check_id(id: &str) -> Result<(), AppError> {
     if ok {
         Ok(())
     } else {
-        Err(AppError::BadRequest("identifiant invalide".into()))
+        Err(AppError::BadRequest("invalid id".into()))
     }
 }
 
@@ -91,14 +91,14 @@ async fn read_meta(state: &AppState, id: &str) -> Result<Value, AppError> {
 }
 
 async fn list(State(state): St) -> Result<Json<Vec<Value>>, AppError> {
-    // TODO : mettre la liste en cache, un téléchargement par sauvegarde coûte cher.
+    // TODO: cache the list; one download per backup is expensive.
     let mut out = Vec::new();
     for name in state.cli.list().await? {
         if let Some(id) = name.strip_suffix(".json") {
             if check_id(id).is_ok() {
                 match read_meta(&state, id).await {
                     Ok(v) => out.push(v),
-                    Err(e) => tracing::warn!(%id, error = %e, "métadonnées illisibles"),
+                    Err(e) => tracing::warn!(%id, error = %e, "unreadable metadata"),
                 }
             }
         }
@@ -122,7 +122,7 @@ async fn download(State(state): St, Path(id): Path<String>) -> Result<Response, 
     }
     let dir = tempfile::tempdir()?;
     state.cli.download(&name, dir.path()).await?;
-    // Le fichier reste lisible après suppression du dossier (Linux).
+    // The file stays readable once its folder is deleted (Linux).
     let file = tokio::fs::File::open(dir.path().join(&name)).await?;
     drop(dir);
     Ok((
@@ -142,17 +142,17 @@ async fn upload(
     let meta_b64 = headers
         .get("x-backup-metadata")
         .and_then(|v| v.to_str().ok())
-        .ok_or_else(|| AppError::BadRequest("en-tête X-Backup-Metadata manquant".into()))?;
+        .ok_or_else(|| AppError::BadRequest("missing X-Backup-Metadata header".into()))?;
     let meta_raw = base64::engine::general_purpose::STANDARD
         .decode(meta_b64)
-        .map_err(|_| AppError::BadRequest("métadonnées : base64 invalide".into()))?;
+        .map_err(|_| AppError::BadRequest("metadata: invalid base64".into()))?;
     let _: Value = serde_json::from_slice(&meta_raw)?;
 
-    // La CLI nomme le fichier distant d'après le fichier local : on écrit
-    // donc `{id}.tar` et `{id}.json` dans un dossier temporaire.
+    // The CLI names the remote file after the local one, so `{id}.tar` and
+    // `{id}.json` are written to a temporary folder.
     let dir = tempfile::tempdir()?;
 
-    // Archive : flux → fichier temporaire → CLI
+    // Archive: stream → temporary file → CLI
     let tar = dir.path().join(format!("{id}.tar"));
     {
         let mut reader = StreamReader::new(body.into_data_stream().map_err(std::io::Error::other));
@@ -163,8 +163,8 @@ async fn upload(
     state.cli.upload(&tar).await?;
     tokio::fs::remove_file(&tar).await?;
 
-    // Métadonnées en dernier : une sauvegarde n'apparaît dans la liste
-    // qu'une fois l'archive complète envoyée.
+    // Metadata last: a backup is only listed once its whole archive is
+    // uploaded.
     let json = dir.path().join(format!("{id}.json"));
     tokio::fs::write(&json, &meta_raw).await?;
     state.cli.upload(&json).await?;
@@ -176,8 +176,8 @@ async fn remove(State(state): St, Path(id): Path<String>) -> Result<StatusCode, 
     check_id(&id)?;
     let names = state.cli.list().await?;
     let mut found = false;
-    // Métadonnées d'abord, pour qu'une suppression interrompue ne laisse pas
-    // une entrée listée sans archive.
+    // Metadata first, so that an interrupted delete never leaves a listed
+    // backup without its archive.
     for name in [format!("{id}.json"), format!("{id}.tar")] {
         if names.contains(&name) {
             state.cli.delete(&name).await?;

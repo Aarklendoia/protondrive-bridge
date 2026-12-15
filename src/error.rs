@@ -5,11 +5,11 @@ use axum::{
 
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
-    #[error("introuvable")]
+    #[error("not found")]
     NotFound,
-    #[error("requête invalide : {0}")]
+    #[error("bad request: {0}")]
     BadRequest(String),
-    #[error("échec de la CLI Proton Drive : {0}")]
+    #[error("Proton Drive CLI failed: {0}")]
     Cli(String),
     #[error(transparent)]
     Io(#[from] std::io::Error),

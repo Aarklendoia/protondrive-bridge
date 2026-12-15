@@ -10,8 +10,8 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --create-home --home-dir /data bridge
 COPY --from=build /src/target/release/protondrive-bridge /usr/local/bin/
-# La CLI Proton Drive n'est pas redistribuée : elle est montée depuis l'hôte
-# (voir compose.yaml).
+# The Proton Drive CLI is not redistributed: it is mounted from the host
+# (see compose.yaml).
 USER bridge
 ENV HOME=/data
 EXPOSE 8787

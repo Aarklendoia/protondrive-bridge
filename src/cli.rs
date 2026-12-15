@@ -1,15 +1,15 @@
-//! Appels à la CLI Proton Drive.
+//! Calls to the Proton Drive CLI.
 //!
-//! Syntaxe vérifiée sur la CLI (`proton-drive --help` et essais réels) :
-//! - `fs list -j -t file DIR` : tableau JSON, nom dans `name.value` ;
-//! - `fs upload -f replace LOCAL... PARENT` : le nom distant est celui du
-//!   fichier local, on envoie donc depuis un fichier déjà nommé `{id}.tar` ;
-//! - `fs download -f remove REMOTE... DOSSIER_LOCAL` : écrit `DOSSIER/{nom}` ;
-//! - `fs trash PATH` puis `fs delete /trash/{nom}` : `delete` seul refuse
-//!   un élément qui n'est pas dans la corbeille.
+//! Syntax checked against the CLI (`proton-drive --help` and real runs):
+//! - `fs list -j -t file DIR`: JSON array, name in `name.value`;
+//! - `fs upload -f replace LOCAL... PARENT`: the remote name is the local
+//!   file name, so uploads start from a file already named `{id}.tar`;
+//! - `fs download -f remove REMOTE... LOCAL_DIR`: writes `LOCAL_DIR/{name}`;
+//! - `fs trash PATH` then `fs delete /trash/{name}`: `delete` alone refuses
+//!   an item that is not in the trash.
 //!
-//! Sans stratégie de conflit, `upload` et `download` posent une question :
-//! les options `-f` et un stdin fermé évitent tout blocage.
+//! Without a conflict strategy, `upload` and `download` ask a question: the
+//! `-f` options and a closed stdin keep them from ever waiting.
 
 use std::{
     path::{Path, PathBuf},
@@ -31,7 +31,7 @@ struct Node {
     name: NodeName,
 }
 
-/// `{"ok": true, "value": "..."}`, sans `value` si le nom n'a pas pu être déchiffré.
+/// `{"ok": true, "value": "..."}`, without `value` when the name could not be decrypted.
 #[derive(Deserialize)]
 struct NodeName {
     #[serde(default)]
@@ -56,7 +56,7 @@ impl Cli {
             .output()
             .await?;
         if !out.status.success() {
-            // Certaines erreurs arrivent sur stdout (« Node not found »).
+            // Some errors are printed on stdout ("Node not found").
             let mut msg = String::from_utf8_lossy(&out.stderr).trim().to_owned();
             if msg.is_empty() {
                 msg = String::from_utf8_lossy(&out.stdout).trim().to_owned();
@@ -74,14 +74,14 @@ impl Cli {
         Ok(nodes.into_iter().filter_map(|n| n.name.value).collect())
     }
 
-    /// Crée le dossier distant s'il n'existe pas encore.
+    /// Creates the remote folder if it does not exist yet.
     pub async fn ensure_dir(&self) -> Result<(), AppError> {
         let (parent, name) = self
             .remote_dir
             .rsplit_once('/')
             .filter(|(p, n)| !p.is_empty() && !n.is_empty())
             .ok_or_else(|| {
-                AppError::Cli(format!("PROTON_DRIVE_DIR invalide : {}", self.remote_dir))
+                AppError::Cli(format!("invalid PROTON_DRIVE_DIR: {}", self.remote_dir))
             })?;
         if !self
             .list_names(parent, "folder")
@@ -89,19 +89,19 @@ impl Cli {
             .iter()
             .any(|n| n == name)
         {
-            tracing::info!(dir = %self.remote_dir, "création du dossier distant");
+            tracing::info!(dir = %self.remote_dir, "creating the remote folder");
             self.run(&["filesystem", "create-folder", parent, name])
                 .await?;
         }
         Ok(())
     }
 
-    /// Noms des fichiers présents dans le dossier distant.
+    /// Names of the files in the remote folder.
     pub async fn list(&self) -> Result<Vec<String>, AppError> {
         self.list_names(&self.remote_dir, "file").await
     }
 
-    /// Envoie `local` ; le fichier distant prend le nom du fichier local.
+    /// Uploads `local`; the remote file takes the local file name.
     pub async fn upload(&self, local: &Path) -> Result<(), AppError> {
         let local = local.to_string_lossy();
         self.run(&[
@@ -117,7 +117,7 @@ impl Cli {
         .map(drop)
     }
 
-    /// Télécharge `name` dans le dossier local `dir` (→ `dir/name`).
+    /// Downloads `name` into the local folder `dir` (→ `dir/name`).
     pub async fn download(&self, name: &str, dir: &Path) -> Result<(), AppError> {
         let dir = dir.to_string_lossy();
         self.run(&[
@@ -132,17 +132,17 @@ impl Cli {
         .map(drop)
     }
 
-    /// Met à la corbeille puis supprime définitivement.
+    /// Moves to the trash, then deletes permanently.
     pub async fn delete(&self, name: &str) -> Result<(), AppError> {
         self.run(&["filesystem", "trash", &self.remote(name)])
             .await?;
-        // Le fichier a déjà quitté le dossier : un échec ici le laisse
-        // seulement dans la corbeille, on ne le remonte pas à HA.
+        // The file has already left the folder: a failure here only leaves
+        // it in the trash, so it is not reported to Home Assistant.
         if let Err(e) = self
             .run(&["filesystem", "delete", &format!("/trash/{name}")])
             .await
         {
-            tracing::warn!(%name, error = %e, "suppression définitive impossible, fichier laissé dans la corbeille");
+            tracing::warn!(%name, error = %e, "permanent delete failed, file left in the trash");
         }
         Ok(())
     }

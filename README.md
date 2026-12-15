@@ -1,44 +1,57 @@
 # protondrive-bridge
 
-Petite API HTTP locale au-dessus de la CLI Proton Drive, utilisée par
-[ha-protondrive](../ha-protondrive) pour envoyer les sauvegardes de Home Assistant.
+Small local HTTP API on top of the Proton Drive CLI, used by
+[ha-protondrive](https://github.com/Aarklendoia/ha-protondrive) to store Home
+Assistant backups on Proton Drive.
 
-Pourquoi un service séparé : la CLI Proton est un binaire Bun lié à la glibc, il ne
-tourne pas dans l'image Alpine/musl de Home Assistant.
+Why a separate service: the Proton Drive CLI is a Bun binary linked to glibc,
+so it does not run in Home Assistant's Alpine/musl image.
 
-## Démarrage
+## Setup
 
 ```bash
 echo "BRIDGE_TOKEN=$(openssl rand -hex 32)" > .env
 docker compose build
-mkdir -p data && sudo chown 1000:1000 data   # utilisateur « bridge » du conteneur
-# Connexion Proton une seule fois : la commande affiche un lien à ouvrir dans
-# un navigateur (sur n'importe quel appareil). Session conservée dans ./data.
+mkdir -p data && sudo chown 1000:1000 data   # the container's "bridge" user
+# Sign in to Proton once: the command prints a link to open in a browser
+# (on any device). The session is kept in ./data.
 docker compose run --rm protondrive-bridge proton-drive auth login
 docker compose up -d
 ```
 
-Dans Home Assistant (réseau hôte), l'URL du service est `http://127.0.0.1:8787`.
+`compose.yaml` mounts the CLI from the host at `/usr/local/bin/proton-drive`.
 
-La CLI range sa session dans `$XDG_DATA_HOME/proton-drive-cli/auth-session.json`
-et son cache dans `$XDG_CACHE_HOME/proton-drive-cli`, soit `./data/.local/share/…`
-et `./data/.cache/…` ici.
+With Home Assistant on the host network, the bridge URL is
+`http://127.0.0.1:8787`.
+
+The CLI keeps its session in `$XDG_DATA_HOME/proton-drive-cli/auth-session.json`
+and its cache in `$XDG_CACHE_HOME/proton-drive-cli`, that is
+`./data/.local/share/…` and `./data/.cache/…` here.
+
+## Configuration
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `BRIDGE_TOKEN` | (required, 32+ characters) | bearer token expected from Home Assistant |
+| `PROTON_DRIVE_DIR` | `/my-files/HomeAssistant` | remote folder, created at startup if missing |
+| `PROTON_DRIVE_BIN` | `/usr/local/bin/proton-drive` | path to the CLI |
+| `BRIDGE_LISTEN` | `0.0.0.0:8787` | listen address in the container |
 
 ## API
 
-Toutes les routes sauf `/health` demandent `Authorization: Bearer <BRIDGE_TOKEN>`.
+Every route but `/health` requires `Authorization: Bearer <BRIDGE_TOKEN>`.
 
-| Méthode | Route | Rôle |
+| Method | Route | Purpose |
 |---|---|---|
-| GET | `/health` | vérification |
-| GET | `/backups` | liste des métadonnées |
-| GET | `/backups/{id}/meta` | métadonnées d'une sauvegarde |
-| GET | `/backups/{id}` | téléchargement de l'archive |
-| PUT | `/backups/{id}` | envoi de l'archive, métadonnées dans `X-Backup-Metadata` (JSON en base64) |
-| DELETE | `/backups/{id}` | suppression |
+| GET | `/health` | liveness check |
+| GET | `/backups` | list of metadata |
+| GET | `/backups/{id}/meta` | metadata of one backup |
+| GET | `/backups/{id}` | archive download |
+| PUT | `/backups/{id}` | archive upload, metadata in `X-Backup-Metadata` (base64 JSON) |
+| DELETE | `/backups/{id}` | moves both files to the trash, then deletes them permanently |
 
-Stockage distant : `{id}.tar` + `{id}.json` dans `PROTON_DRIVE_DIR`.
+Remote storage: `{id}.tar` + `{id}.json` in `PROTON_DRIVE_DIR`.
 
-## Reste à faire
+## To do
 
-- Cache de la liste (aujourd'hui, un téléchargement par fichier `.json`).
+- Cache the list (today, one download per `.json` file).
