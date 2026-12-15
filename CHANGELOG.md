@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/Aarklendoia/protondrive-bridge/compare/v0.3.0...v0.3.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* keep deleted backups out of the metadata cache ([e1ad5a0](https://github.com/Aarklendoia/protondrive-bridge/commit/e1ad5a00469f957604914f1ccfa24c2552e5efb0))
+
 ## [0.3.0](https://github.com/Aarklendoia/protondrive-bridge/compare/v0.2.0...v0.3.0) (2026-12-15)
 
 
