@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0](https://github.com/Aarklendoia/protondrive-bridge/compare/v0.1.2...v0.2.0) (2026-12-15)
+
+
+### Features
+
+* publish the Docker image to GHCR ([6ffec3a](https://github.com/Aarklendoia/protondrive-bridge/commit/6ffec3acd87489133cfa8f115279500b42973ae5))
+
 ## [0.1.2](https://github.com/Aarklendoia/protondrive-bridge/compare/v0.1.1...v0.1.2) (2026-12-15)
 
 
