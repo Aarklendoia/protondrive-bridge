@@ -1,6 +1,6 @@
 [package]
 name = "protondrive-bridge"
-version = "0.1.2"
+version = "0.2.0"
 edition = "2021"
 description = "Small local HTTP API on top of the Proton Drive CLI (for ha-protondrive)"
 license = "MIT"
