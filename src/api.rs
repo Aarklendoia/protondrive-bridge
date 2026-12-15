@@ -11,8 +11,9 @@
 //!                               `X-Backup-Metadata` header (base64 JSON)
 //! DELETE /backups/{id}        → deletes the archive and its metadata
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
+use axum::body::Bytes;
 use axum::{
     body::Body,
     extract::{Path, Request, State},
@@ -25,10 +26,14 @@ use axum::{
 use base64::Engine;
 use futures::TryStreamExt;
 use serde_json::Value;
-use tokio::io::AsyncWriteExt;
-use tokio_util::io::{ReaderStream, StreamReader};
+use tempfile::TempDir;
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    sync::mpsc,
+};
+use tokio_util::io::StreamReader;
 
-use crate::{error::AppError, AppState};
+use crate::{cli::Download, error::AppError, AppState};
 
 type St = State<Arc<AppState>>;
 
@@ -117,19 +122,89 @@ async fn meta(State(state): St, Path(id): Path<String>) -> Result<Json<Value>, A
 async fn download(State(state): St, Path(id): Path<String>) -> Result<Response, AppError> {
     check_id(&id)?;
     let name = format!("{id}.tar");
-    if !exists(&state, &name).await? {
-        return Err(AppError::NotFound);
-    }
     let dir = tempfile::tempdir()?;
-    state.cli.download(&name, dir.path()).await?;
-    // The file stays readable once its folder is deleted (Linux).
-    let file = tokio::fs::File::open(dir.path().join(&name)).await?;
-    drop(dir);
+    let path = dir.path().join(&name);
+    let mut dl = state.cli.spawn_download(&name, dir.path())?;
+
+    // Answer as soon as the CLI creates the file, not once the whole archive
+    // is downloaded: a reverse proxy in front of Home Assistant would time out
+    // (a 450 MB backup takes about 30 s). A missing backup fails before that.
+    let mut done = false;
+    let file = loop {
+        if !done {
+            if let Some(result) = dl.poll_exit().await? {
+                result?;
+                done = true;
+            }
+        }
+        match tokio::fs::File::open(&path).await {
+            Ok(file) => break file,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && !done => {
+                tokio::time::sleep(POLL).await;
+            }
+            Err(e) => return Err(e.into()),
+        }
+    };
+
+    let (tx, rx) = mpsc::channel(8);
+    tokio::spawn(follow(dl, done, dir, file, tx));
+    let body = futures::stream::unfold(rx, |mut rx| async move {
+        rx.recv().await.map(|item| (item, rx))
+    });
     Ok((
         [(header::CONTENT_TYPE, "application/x-tar")],
-        Body::from_stream(ReaderStream::new(file)),
+        Body::from_stream(body),
     )
         .into_response())
+}
+
+const POLL: Duration = Duration::from_millis(200);
+const CHUNK: usize = 256 * 1024;
+
+/// Sends `file` while the CLI writes it, until the CLI has exited and the
+/// whole file is read. A CLI failure aborts the response, so that Home
+/// Assistant never takes a truncated archive for a complete one.
+async fn follow(
+    mut dl: Download,
+    mut done: bool,
+    _dir: TempDir,
+    mut file: tokio::fs::File,
+    tx: mpsc::Sender<std::io::Result<Bytes>>,
+) {
+    let mut buf = vec![0; CHUNK];
+    loop {
+        let n = match file.read(&mut buf).await {
+            Ok(n) => n,
+            Err(e) => {
+                let _ = tx.send(Err(e)).await;
+                return;
+            }
+        };
+        if n > 0 {
+            if tx
+                .send(Ok(Bytes::copy_from_slice(&buf[..n])))
+                .await
+                .is_err()
+            {
+                // Client gone: dropping `dl` kills the CLI.
+                return;
+            }
+            continue;
+        }
+        if done {
+            return;
+        }
+        match dl.poll_exit().await {
+            Ok(None) => tokio::time::sleep(POLL).await,
+            // Exited: read what is left, then stop at the next end of file.
+            Ok(Some(Ok(()))) => done = true,
+            Ok(Some(Err(e))) | Err(e) => {
+                tracing::warn!(error = %e, "download failed");
+                let _ = tx.send(Err(std::io::Error::other(e.to_string()))).await;
+                return;
+            }
+        }
+    }
 }
 
 async fn upload(

@@ -10,6 +10,9 @@
 //!
 //! Without a conflict strategy, `upload` and `download` ask a question: the
 //! `-f` options and a closed stdin keep them from ever waiting.
+//!
+//! `download` writes the file sequentially under its final name, so it can be
+//! read while it grows (checked on a 450 MB backup).
 
 use std::{
     path::{Path, PathBuf},
@@ -17,7 +20,11 @@ use std::{
 };
 
 use serde::Deserialize;
-use tokio::process::Command;
+use tokio::{
+    io::AsyncReadExt,
+    process::{Child, Command},
+    task::JoinHandle,
+};
 
 use crate::error::AppError;
 
@@ -56,12 +63,7 @@ impl Cli {
             .output()
             .await?;
         if !out.status.success() {
-            // Some errors are printed on stdout ("Node not found").
-            let mut msg = String::from_utf8_lossy(&out.stderr).trim().to_owned();
-            if msg.is_empty() {
-                msg = String::from_utf8_lossy(&out.stdout).trim().to_owned();
-            }
-            return Err(AppError::Cli(msg));
+            return Err(cli_error(&out.stdout, &out.stderr));
         }
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     }
@@ -117,6 +119,38 @@ impl Cli {
         .map(drop)
     }
 
+    /// Starts downloading `name` into the local folder `dir` (→ `dir/name`)
+    /// and returns at once; the CLI is killed if the [`Download`] is dropped.
+    pub fn spawn_download(&self, name: &str, dir: &Path) -> Result<Download, AppError> {
+        let dir = dir.to_string_lossy();
+        let args = [
+            "filesystem",
+            "download",
+            "-f",
+            "remove",
+            &self.remote(name),
+            &dir,
+        ];
+        tracing::debug!(?args, "proton-drive");
+        let mut child = Command::new(&self.bin)
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()?;
+        // Drain both pipes so that the CLI never blocks on a full one.
+        let (mut out, mut err) = (child.stdout.take(), child.stderr.take());
+        let output = tokio::spawn(async move {
+            let (mut o, mut e) = (Vec::new(), Vec::new());
+            if let (Some(out), Some(err)) = (out.as_mut(), err.as_mut()) {
+                let _ = tokio::join!(out.read_to_end(&mut o), err.read_to_end(&mut e));
+            }
+            (o, e)
+        });
+        Ok(Download { child, output })
+    }
+
     /// Downloads `name` into the local folder `dir` (→ `dir/name`).
     pub async fn download(&self, name: &str, dir: &Path) -> Result<(), AppError> {
         let dir = dir.to_string_lossy();
@@ -145,5 +179,38 @@ impl Cli {
             tracing::warn!(%name, error = %e, "permanent delete failed, file left in the trash");
         }
         Ok(())
+    }
+}
+
+/// A running `filesystem download`; the CLI is killed when this is dropped.
+pub struct Download {
+    child: Child,
+    output: JoinHandle<(Vec<u8>, Vec<u8>)>,
+}
+
+impl Download {
+    /// `None` while the CLI runs, then its outcome.
+    pub async fn poll_exit(&mut self) -> Result<Option<Result<(), AppError>>, AppError> {
+        match self.child.try_wait()? {
+            None => Ok(None),
+            Some(status) if status.success() => Ok(Some(Ok(()))),
+            Some(_) => {
+                let (out, err) = (&mut self.output).await.unwrap_or_default();
+                Ok(Some(Err(cli_error(&out, &err))))
+            }
+        }
+    }
+}
+
+fn cli_error(stdout: &[u8], stderr: &[u8]) -> AppError {
+    // Some errors are printed on stdout ("Node not found").
+    let mut msg = String::from_utf8_lossy(stderr).trim().to_owned();
+    if msg.is_empty() {
+        msg = String::from_utf8_lossy(stdout).trim().to_owned();
+    }
+    if msg.contains("Node not found") {
+        AppError::NotFound
+    } else {
+        AppError::Cli(msg)
     }
 }
