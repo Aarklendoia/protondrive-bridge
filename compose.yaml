@@ -6,6 +6,9 @@ services:
     environment:
       BRIDGE_TOKEN: ${BRIDGE_TOKEN:?set it in .env (openssl rand -hex 32)}
       PROTON_DRIVE_DIR: /my-files/HomeAssistant
+      # No keyring (libsecret/D-Bus) in the container: keep the session in a
+      # plain file under /data, readable by the container user only.
+      PROTON_DRIVE_CREDENTIALS_STORE: unsafe_file
       RUST_LOG: info
     volumes:
       - /usr/local/bin/proton-drive:/usr/local/bin/proton-drive:ro

@@ -12,7 +12,7 @@ so it does not run in Home Assistant's Alpine/musl image.
 ```bash
 echo "BRIDGE_TOKEN=$(openssl rand -hex 32)" > .env
 docker compose build
-mkdir -p data && sudo chown 1000:1000 data   # the container's "bridge" user
+mkdir -p data && chmod 700 data && sudo chown 1000:1000 data   # the container's "bridge" user
 # Sign in to Proton once: the command prints a link to open in a browser
 # (on any device). The session is kept in ./data.
 docker compose run --rm protondrive-bridge proton-drive auth login
@@ -27,6 +27,10 @@ With Home Assistant on the host network, the bridge URL is
 The CLI keeps its session in `$XDG_DATA_HOME/proton-drive-cli/auth-session.json`
 and its cache in `$XDG_CACHE_HOME/proton-drive-cli`, that is
 `./data/.local/share/…` and `./data/.cache/…` here.
+
+The container has no keyring (libsecret / D-Bus), so `compose.yaml` sets
+`PROTON_DRIVE_CREDENTIALS_STORE=unsafe_file`: the session is stored unencrypted
+in `./data`. Keep that folder readable by the container user only.
 
 ## Configuration
 
