@@ -6,7 +6,7 @@ mod api;
 mod cli;
 mod error;
 
-use std::{net::SocketAddr, path::PathBuf, sync::Arc};
+use std::{collections::HashMap, net::SocketAddr, path::PathBuf, sync::Arc, sync::Mutex};
 
 use anyhow::Context;
 use tracing_subscriber::EnvFilter;
@@ -14,6 +14,9 @@ use tracing_subscriber::EnvFilter;
 pub struct AppState {
     pub cli: cli::Cli,
     pub token: String,
+    /// Metadata of the backups, by id: their content never changes once
+    /// uploaded, so each `{id}.json` is downloaded once.
+    pub meta: Mutex<HashMap<String, serde_json::Value>>,
 }
 
 #[tokio::main]
@@ -37,6 +40,7 @@ async fn main() -> anyhow::Result<()> {
     let state = Arc::new(AppState {
         cli: cli::Cli::new(bin, remote_dir),
         token,
+        meta: Mutex::default(),
     });
 
     // Not fatal: without a Proton session (first start) the service still

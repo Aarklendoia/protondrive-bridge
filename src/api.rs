@@ -92,27 +92,60 @@ async fn read_meta(state: &AppState, id: &str) -> Result<Value, AppError> {
     let dir = tempfile::tempdir()?;
     state.cli.download(&name, dir.path()).await?;
     let raw = tokio::fs::read(dir.path().join(&name)).await?;
-    Ok(serde_json::from_slice(&raw)?)
+    let meta: Value = serde_json::from_slice(&raw)?;
+    remember(state, id, meta.clone());
+    Ok(meta)
 }
 
+fn cached(state: &AppState, id: &str) -> Option<Value> {
+    state.meta.lock().unwrap().get(id).cloned()
+}
+
+fn remember(state: &AppState, id: &str, meta: Value) {
+    state.meta.lock().unwrap().insert(id.to_owned(), meta);
+}
+
+fn forget(state: &AppState, id: &str) {
+    state.meta.lock().unwrap().remove(id);
+}
+
+/// The remote folder is listed on every call, so that backups added or
+/// removed elsewhere show up; only the metadata not seen yet is downloaded.
 async fn list(State(state): St) -> Result<Json<Vec<Value>>, AppError> {
-    // TODO: cache the list; one download per backup is expensive.
+    let names = state.cli.list().await?;
+    let ids: Vec<&str> = names
+        .iter()
+        .filter_map(|n| n.strip_suffix(".json"))
+        .filter(|id| check_id(id).is_ok())
+        .collect();
+    state
+        .meta
+        .lock()
+        .unwrap()
+        .retain(|id, _| ids.contains(&id.as_str()));
+
     let mut out = Vec::new();
-    for name in state.cli.list().await? {
-        if let Some(id) = name.strip_suffix(".json") {
-            if check_id(id).is_ok() {
-                match read_meta(&state, id).await {
-                    Ok(v) => out.push(v),
-                    Err(e) => tracing::warn!(%id, error = %e, "unreadable metadata"),
+    for id in ids {
+        let meta = match cached(&state, id) {
+            Some(meta) => meta,
+            None => match read_meta(&state, id).await {
+                Ok(meta) => meta,
+                Err(e) => {
+                    tracing::warn!(%id, error = %e, "unreadable metadata");
+                    continue;
                 }
-            }
-        }
+            },
+        };
+        out.push(meta);
     }
     Ok(Json(out))
 }
 
 async fn meta(State(state): St, Path(id): Path<String>) -> Result<Json<Value>, AppError> {
     check_id(&id)?;
+    if let Some(meta) = cached(&state, &id) {
+        return Ok(Json(meta));
+    }
     if !exists(&state, &format!("{id}.json")).await? {
         return Err(AppError::NotFound);
     }
@@ -221,7 +254,7 @@ async fn upload(
     let meta_raw = base64::engine::general_purpose::STANDARD
         .decode(meta_b64)
         .map_err(|_| AppError::BadRequest("metadata: invalid base64".into()))?;
-    let _: Value = serde_json::from_slice(&meta_raw)?;
+    let meta: Value = serde_json::from_slice(&meta_raw)?;
 
     // The CLI names the remote file after the local one, so `{id}.tar` and
     // `{id}.json` are written to a temporary folder.
@@ -243,12 +276,14 @@ async fn upload(
     let json = dir.path().join(format!("{id}.json"));
     tokio::fs::write(&json, &meta_raw).await?;
     state.cli.upload(&json).await?;
+    remember(&state, &id, meta);
 
     Ok(StatusCode::CREATED)
 }
 
 async fn remove(State(state): St, Path(id): Path<String>) -> Result<StatusCode, AppError> {
     check_id(&id)?;
+    forget(&state, &id);
     let names = state.cli.list().await?;
     let mut found = false;
     // Metadata first, so that an interrupted delete never leaves a listed
