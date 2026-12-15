@@ -65,7 +65,3 @@ Every route but `/health` requires `Authorization: Bearer <BRIDGE_TOKEN>`.
 | DELETE | `/backups/{id}` | moves both files to the trash, then deletes them permanently |
 
 Remote storage: `{id}.tar` + `{id}.json` in `PROTON_DRIVE_DIR`.
-
-## To do
-
-- Cache the list (today, one download per `.json` file).

@@ -15,7 +15,9 @@ pub struct AppState {
     pub cli: cli::Cli,
     pub token: String,
     /// Metadata of the backups, by id: their content never changes once
-    /// uploaded, so each `{id}.json` is downloaded once.
+    /// uploaded, so each `{id}.json` is downloaded once. Known limit: a
+    /// `{id}.json` replaced by another client keeps its old cached value
+    /// until a restart (Home Assistant never uploads an id twice).
     pub meta: Mutex<HashMap<String, serde_json::Value>>,
 }
 

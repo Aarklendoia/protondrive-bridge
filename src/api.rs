@@ -294,6 +294,9 @@ async fn remove(State(state): St, Path(id): Path<String>) -> Result<StatusCode, 
             found = true;
         }
     }
+    // Again: a `list` or `meta` call running during the delete may have
+    // cached the metadata back.
+    forget(&state, &id);
     if found {
         Ok(StatusCode::NO_CONTENT)
     } else {
