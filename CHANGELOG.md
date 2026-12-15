@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.2](https://github.com/Aarklendoia/protondrive-bridge/compare/v0.1.1...v0.1.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* stream downloads while the CLI writes them ([e653e4f](https://github.com/Aarklendoia/protondrive-bridge/commit/e653e4f7ad2251a56ace93503e8f4c8eda8722f7))
+
 ## [0.1.1](https://github.com/Aarklendoia/protondrive-bridge/compare/v0.1.0...v0.1.1) (2026-12-15)
 
 
