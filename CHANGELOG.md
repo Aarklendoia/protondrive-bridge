@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/Aarklendoia/protondrive-bridge/compare/v0.3.1...v0.4.0) (2026-12-17)
+
+
+### Features
+
+* readable remote file names ([#7](https://github.com/Aarklendoia/protondrive-bridge/issues/7)) ([c032f37](https://github.com/Aarklendoia/protondrive-bridge/commit/c032f37cbd9b9e8cfe1ccfbe01642a28c0cedd82))
+
 ## [0.3.1](https://github.com/Aarklendoia/protondrive-bridge/compare/v0.3.0...v0.3.1) (2026-12-15)
 
 
