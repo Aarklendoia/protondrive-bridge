@@ -58,6 +58,7 @@ Every route but `/health` requires `Authorization: Bearer <BRIDGE_TOKEN>`.
 | Method | Route | Purpose |
 |---|---|---|
 | GET | `/health` | liveness check |
+| GET | `/auth` | 204 if the token is valid; does not call Proton |
 | GET | `/backups` | list of metadata |
 | GET | `/backups/{id}/meta` | metadata of one backup |
 | GET | `/backups/{id}` | archive download |

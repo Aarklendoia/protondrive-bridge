@@ -5,6 +5,8 @@
 //! metadata); see [`crate::naming`] for the stem.
 //!
 //! GET    /health              → 200 when the service answers
+//! GET    /auth                → 204 when the token is valid; never calls the
+//!                               CLI, so it answers while Proton is down
 //! GET    /backups             → list of metadata
 //! GET    /backups/{id}/meta   → metadata of one backup
 //! GET    /backups/{id}        → archive (stream)
@@ -40,6 +42,7 @@ type St = State<Arc<AppState>>;
 
 pub fn router(state: Arc<AppState>) -> Router {
     let protected = Router::new()
+        .route("/auth", get(|| async { StatusCode::NO_CONTENT }))
         .route("/backups", get(list))
         .route("/backups/{id}", get(download).put(upload).delete(remove))
         .route("/backups/{id}/meta", get(meta))
@@ -308,5 +311,60 @@ async fn remove(State(state): St, Path(id): Path<String>) -> Result<StatusCode, 
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err(AppError::NotFound)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use axum::http::Request;
+    use tower::ServiceExt;
+
+    use super::*;
+
+    const TOKEN: &str = "0123456789abcdef0123456789abcdef";
+
+    fn app() -> Router {
+        router(Arc::new(AppState {
+            // A CLI that does not exist: `/auth` must answer without it.
+            cli: crate::cli::Cli::new(PathBuf::from("/nonexistent/proton-drive"), "/x".into()),
+            token: TOKEN.into(),
+            meta: Default::default(),
+        }))
+    }
+
+    async fn get_status(path: &str, token: Option<&str>) -> StatusCode {
+        let mut req = Request::get(path);
+        if let Some(t) = token {
+            req = req.header(header::AUTHORIZATION, format!("Bearer {t}"));
+        }
+        let resp = app()
+            .oneshot(req.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        resp.status()
+    }
+
+    #[tokio::test]
+    async fn auth_accepts_the_token_without_the_cli() {
+        assert_eq!(
+            get_status("/auth", Some(TOKEN)).await,
+            StatusCode::NO_CONTENT
+        );
+    }
+
+    #[tokio::test]
+    async fn auth_rejects_a_wrong_or_missing_token() {
+        assert_eq!(
+            get_status("/auth", Some("wrong")).await,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(get_status("/auth", None).await, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn health_needs_no_token() {
+        assert_eq!(get_status("/health", None).await, StatusCode::OK);
     }
 }
