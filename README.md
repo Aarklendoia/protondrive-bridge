@@ -64,4 +64,8 @@ Every route but `/health` requires `Authorization: Bearer <BRIDGE_TOKEN>`.
 | PUT | `/backups/{id}` | archive upload, metadata in `X-Backup-Metadata` (base64 JSON) |
 | DELETE | `/backups/{id}` | moves both files to the trash, then deletes them permanently |
 
-Remote storage: `{id}.tar` + `{id}.json` in `PROTON_DRIVE_DIR`.
+Remote storage: `{stem}.tar` + `{stem}.json` in `PROTON_DRIVE_DIR`, where the
+stem is `{date}_{name}_{id}`, for example
+`2026-12-15_10.00_Automatic_backup_2026.12.0_1a2b3c4d.tar`: the files sort by
+date, and the id after the last `_` lets the bridge find them. Files named
+`{id}.tar` + `{id}.json` (bridge 0.3 and older) are still read and deleted.

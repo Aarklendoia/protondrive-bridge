@@ -3,7 +3,7 @@
 //! Syntax checked against the CLI (`proton-drive --help` and real runs):
 //! - `fs list -j -t file DIR`: JSON array, name in `name.value`;
 //! - `fs upload -f replace LOCAL... PARENT`: the remote name is the local
-//!   file name, so uploads start from a file already named `{id}.tar`;
+//!   file name, so uploads start from a file already named `{stem}.tar`;
 //! - `fs download -f remove REMOTE... LOCAL_DIR`: writes `LOCAL_DIR/{name}`;
 //! - `fs trash PATH` then `fs delete /trash/{name}`: `delete` alone refuses
 //!   an item that is not in the trash.

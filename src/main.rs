@@ -5,6 +5,7 @@
 mod api;
 mod cli;
 mod error;
+mod naming;
 
 use std::{collections::HashMap, net::SocketAddr, path::PathBuf, sync::Arc, sync::Mutex};
 

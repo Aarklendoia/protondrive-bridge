@@ -1,7 +1,8 @@
 //! HTTP routes.
 //!
-//! Each backup is stored on Proton Drive as two files: `{id}.tar` (the Home
-//! Assistant archive) and `{id}.json` (Home Assistant's `AgentBackup` metadata).
+//! Each backup is stored on Proton Drive as two files: `{stem}.tar` (the Home
+//! Assistant archive) and `{stem}.json` (Home Assistant's `AgentBackup`
+//! metadata); see [`crate::naming`] for the stem.
 //!
 //! GET    /health              → 200 when the service answers
 //! GET    /backups             → list of metadata
@@ -33,7 +34,7 @@ use tokio::{
 };
 use tokio_util::io::StreamReader;
 
-use crate::{cli::Download, error::AppError, AppState};
+use crate::{cli::Download, error::AppError, naming, AppState};
 
 type St = State<Arc<AppState>>;
 
@@ -83,15 +84,17 @@ fn check_id(id: &str) -> Result<(), AppError> {
     }
 }
 
-async fn exists(state: &AppState, name: &str) -> Result<bool, AppError> {
-    Ok(state.cli.list().await?.iter().any(|n| n == name))
+/// Remote name of the `ext` file of backup `id`.
+async fn find(state: &AppState, id: &str, ext: &str) -> Result<String, AppError> {
+    let names = state.cli.list().await?;
+    let name = naming::find(&names, id, ext).next().cloned();
+    name.ok_or(AppError::NotFound)
 }
 
-async fn read_meta(state: &AppState, id: &str) -> Result<Value, AppError> {
-    let name = format!("{id}.json");
+async fn read_meta(state: &AppState, id: &str, name: &str) -> Result<Value, AppError> {
     let dir = tempfile::tempdir()?;
-    state.cli.download(&name, dir.path()).await?;
-    let raw = tokio::fs::read(dir.path().join(&name)).await?;
+    state.cli.download(name, dir.path()).await?;
+    let raw = tokio::fs::read(dir.path().join(name)).await?;
     let meta: Value = serde_json::from_slice(&raw)?;
     remember(state, id, meta.clone());
     Ok(meta)
@@ -113,22 +116,27 @@ fn forget(state: &AppState, id: &str) {
 /// removed elsewhere show up; only the metadata not seen yet is downloaded.
 async fn list(State(state): St) -> Result<Json<Vec<Value>>, AppError> {
     let names = state.cli.list().await?;
-    let ids: Vec<&str> = names
-        .iter()
-        .filter_map(|n| n.strip_suffix(".json"))
-        .filter(|id| check_id(id).is_ok())
-        .collect();
+    let mut files: Vec<(&str, &String)> = Vec::new();
+    for name in &names {
+        let Some(id) = name.strip_suffix(".json").map(naming::id_of) else {
+            continue;
+        };
+        // An id under two names (old and new naming) is listed once.
+        if check_id(id).is_ok() && !files.iter().any(|(i, _)| *i == id) {
+            files.push((id, name));
+        }
+    }
     state
         .meta
         .lock()
         .unwrap()
-        .retain(|id, _| ids.contains(&id.as_str()));
+        .retain(|id, _| files.iter().any(|(i, _)| i == id));
 
     let mut out = Vec::new();
-    for id in ids {
+    for (id, name) in files {
         let meta = match cached(&state, id) {
             Some(meta) => meta,
-            None => match read_meta(&state, id).await {
+            None => match read_meta(&state, id, name).await {
                 Ok(meta) => meta,
                 Err(e) => {
                     tracing::warn!(%id, error = %e, "unreadable metadata");
@@ -146,15 +154,13 @@ async fn meta(State(state): St, Path(id): Path<String>) -> Result<Json<Value>, A
     if let Some(meta) = cached(&state, &id) {
         return Ok(Json(meta));
     }
-    if !exists(&state, &format!("{id}.json")).await? {
-        return Err(AppError::NotFound);
-    }
-    Ok(Json(read_meta(&state, &id).await?))
+    let name = find(&state, &id, "json").await?;
+    Ok(Json(read_meta(&state, &id, &name).await?))
 }
 
 async fn download(State(state): St, Path(id): Path<String>) -> Result<Response, AppError> {
     check_id(&id)?;
-    let name = format!("{id}.tar");
+    let name = find(&state, &id, "tar").await?;
     let dir = tempfile::tempdir()?;
     let path = dir.path().join(&name);
     let mut dl = state.cli.spawn_download(&name, dir.path())?;
@@ -256,12 +262,13 @@ async fn upload(
         .map_err(|_| AppError::BadRequest("metadata: invalid base64".into()))?;
     let meta: Value = serde_json::from_slice(&meta_raw)?;
 
-    // The CLI names the remote file after the local one, so `{id}.tar` and
-    // `{id}.json` are written to a temporary folder.
+    // The CLI names the remote file after the local one, so `{stem}.tar` and
+    // `{stem}.json` are written to a temporary folder.
+    let stem = naming::stem(&id, &meta);
     let dir = tempfile::tempdir()?;
 
     // Archive: stream → temporary file → CLI
-    let tar = dir.path().join(format!("{id}.tar"));
+    let tar = dir.path().join(format!("{stem}.tar"));
     {
         let mut reader = StreamReader::new(body.into_data_stream().map_err(std::io::Error::other));
         let mut file = tokio::fs::File::create(&tar).await?;
@@ -273,7 +280,7 @@ async fn upload(
 
     // Metadata last: a backup is only listed once its whole archive is
     // uploaded.
-    let json = dir.path().join(format!("{id}.json"));
+    let json = dir.path().join(format!("{stem}.json"));
     tokio::fs::write(&json, &meta_raw).await?;
     state.cli.upload(&json).await?;
     remember(&state, &id, meta);
@@ -288,9 +295,9 @@ async fn remove(State(state): St, Path(id): Path<String>) -> Result<StatusCode, 
     let mut found = false;
     // Metadata first, so that an interrupted delete never leaves a listed
     // backup without its archive.
-    for name in [format!("{id}.json"), format!("{id}.tar")] {
-        if names.contains(&name) {
-            state.cli.delete(&name).await?;
+    for ext in ["json", "tar"] {
+        for name in naming::find(&names, &id, ext) {
+            state.cli.delete(name).await?;
             found = true;
         }
     }
