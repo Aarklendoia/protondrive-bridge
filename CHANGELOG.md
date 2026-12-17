@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/Aarklendoia/protondrive-bridge/compare/v0.4.0...v0.5.0) (2026-12-17)
+
+
+### Features
+
+* add an /auth route that checks the token without calling Proton ([#9](https://github.com/Aarklendoia/protondrive-bridge/issues/9)) ([7ec511f](https://github.com/Aarklendoia/protondrive-bridge/commit/7ec511fdbeed53792ee47239faef8de6b5559426))
+
 ## [0.4.0](https://github.com/Aarklendoia/protondrive-bridge/compare/v0.3.1...v0.4.0) (2026-12-17)
 
 
